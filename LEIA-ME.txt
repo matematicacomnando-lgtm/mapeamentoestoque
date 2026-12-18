@@ -1,0 +1,28 @@
+DASHBOARD MAPEAMENTO ALMOXARIFADO - VERSAO CORRIGIDA
+
+IMPORTANTE: NÃO abra o Dashboard.html diretamente com duplo clique.
+O painel precisa do servidor local para consultar o Excel.
+
+PASSOS
+1. Extraia todos os arquivos do ZIP para uma pasta.
+2. Confira se a planilha está em:
+   C:\Users\fernando.jesus\Desktop\Mapeamento Almoxarifado APP\Mapeamento1.xlsx
+3. Se o arquivo tiver outro nome/local, abra Servidor.ps1 no Bloco de Notas
+   e altere a variável $ExcelPath no começo do arquivo.
+4. Execute Iniciar.bat.
+5. A janela preta do PowerShell deve mostrar "Planilha lida com sucesso".
+6. O navegador abre em http://localhost:8765/.
+7. Mantenha a janela preta aberta enquanto usar o dashboard.
+
+A atualização é consultada a cada 5 segundos. Salve a planilha para refletir
+alterações e novas linhas.
+
+A aba esperada é "Mapeamento". As sete colunas são:
+Localização | Prédio | Andar | Código | Descrição do Material |
+Unidade medida | Tipo De Material
+
+Se a tela disser que o servidor está indisponível, execute Iniciar.bat.
+Se a janela do PowerShell informar que não encontrou a planilha, ajuste
+$ExcelPath para o caminho/nome exato do arquivo.
+Se a porta estiver ocupada, altere $Port=8765 no início do Servidor.ps1
+e o endereço Start-Process no mesmo arquivo.

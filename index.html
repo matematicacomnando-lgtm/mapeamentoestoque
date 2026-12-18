@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard | Mapeamento Almoxarifado</title>
+<style>
+:root{--navy:#123b5d;--blue:#0877b9;--teal:#00a6a0;--bg:#f3f6fa;--ink:#1b2b3a;--muted:#66788a;--line:#e2e9ef}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:14px "Segoe UI",Arial,sans-serif;color:var(--ink)}
+header{background:linear-gradient(110deg,#123b5d,#0877b9);color:white;padding:24px clamp(16px,4vw,48px);display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
+h1{font-size:24px;margin:0 0 5px}.sub{opacity:.83}.status{background:#ffffff20;border:1px solid #ffffff55;border-radius:30px;padding:9px 13px;font-size:12px}
+main{max-width:1500px;margin:auto;padding:24px clamp(14px,3vw,36px) 40px}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(150px,1fr));gap:14px;margin-bottom:18px}
+.card,.panel{background:white;border:1px solid var(--line);border-radius:13px;box-shadow:0 3px 14px #18344d08}
+.kpi{padding:18px}.kpi label{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:700}.kpi strong{display:block;font-size:29px;color:var(--navy);margin:9px 0 3px}.kpi small{color:var(--muted)}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin-bottom:16px}.panel{padding:18px;min-width:0}.panel h2{font-size:15px;margin:0 0 14px;color:var(--navy)}
+canvas{width:100%;height:260px;display:block}.filters{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+input,select{border:1px solid #ccd8e2;border-radius:8px;padding:10px 12px;background:#fff;color:var(--ink);font:inherit}input{min-width:230px;flex:1}select{min-width:190px}
+.tablehead{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.tablewrap{overflow:auto;max-height:480px;border:1px solid var(--line);border-radius:9px}
+table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}th{position:sticky;top:0;background:#edf3f8;color:#35536b;text-align:left;z-index:1}
+td,th{padding:10px 11px;border-bottom:1px solid var(--line)}tbody tr:hover{background:#f6fafc}
+.tag{padding:4px 8px;border-radius:20px;font-size:11px;background:#fff0df;color:#99600c}.tag.ok{background:#e2f5ed;color:#16734c}
+.muted{color:var(--muted)}.foot{font-size:11px;color:var(--muted);margin-top:12px}
+@media(max-width:950px){.kpis{grid-template-columns:repeat(2,1fr)}.grid{grid-template-columns:1fr}}
+@media(max-width:480px){.kpis{grid-template-columns:1fr 1fr}.kpi strong{font-size:23px}}
+</style></head>
+<body>
+<header><div><h1>Mapeamento do Almoxarifado</h1><div class="sub">Painel de acompanhamento • Aba: Mapeamento</div></div><div class="status" id="status">Iniciando conexão…</div></header>
+<main>
+<section class="kpis">
+<div class="card kpi"><label>Registros válidos</label><strong id="kTotal">—</strong><small>Linhas consideradas</small></div>
+<div class="card kpi"><label>Códigos únicos</label><strong id="kUnique">—</strong><small>Materiais distintos</small></div>
+<div class="card kpi"><label>Mapeados</label><strong id="kMapped">—</strong><small>Tipo identificado</small></div>
+<div class="card kpi"><label>Não encontrados</label><strong id="kMissing">—</strong><small>Tipo “Não Encontrado”</small></div>
+<div class="card kpi"><label>Localizações</label><strong id="kLoc">—</strong><small>Locais com registros</small></div>
+</section>
+<section class="grid">
+<div class="panel"><h2>Registros por localização</h2><canvas id="locChart"></canvas></div>
+<div class="panel"><h2>Situação do mapeamento</h2><canvas id="statusChart"></canvas></div>
+</section>
+<section class="grid">
+<div class="panel"><h2>Tipos de material</h2><canvas id="typeChart"></canvas></div>
+<div class="panel"><h2>Distribuição por prédio</h2><canvas id="buildingChart"></canvas></div>
+</section>
+<section class="panel">
+<div class="tablehead"><div><h2 style="margin:0">Base de materiais</h2><div class="muted" id="resultCount">Carregando registros…</div></div>
+<div class="filters"><input id="search" placeholder="Pesquisar código ou descrição…"><select id="location"><option value="">Todas as localizações</option></select><select id="type"><option value="">Todos os tipos</option></select></div></div>
+<div class="tablewrap"><table><thead><tr><th>Localização</th><th>Prédio</th><th>Andar</th><th>Código</th><th>Descrição do material</th><th>Unidade</th><th>Tipo de material</th></tr></thead><tbody id="tbody"></tbody></table></div>
+<div class="foot">A tabela exibe até 500 linhas por vez. Use os filtros para localizar registros.</div>
+</section>
+<div class="foot">Fonte: arquivo Excel local • Atualização automática a cada 5 segundos após salvar a planilha.</div>
+</main>
+<script>
+let rows=[],lastSignature="",filtered=[];
+const fmt=n=>Number(n||0).toLocaleString('pt-BR');
+function clean(v){return v==null?"":String(v).trim()}
+function aggregate(key){const m=new Map();rows.forEach(r=>{let k=clean(r[key])||"Não informado";m.set(k,(m.get(k)||0)+1)});return [...m.entries()].sort((a,b)=>b[1]-a[1])}
+function canvas(id,draw){const c=document.getElementById(id),dpr=window.devicePixelRatio||1,w=c.clientWidth,h=260;c.width=w*dpr;c.height=h*dpr;const x=c.getContext('2d');x.scale(dpr,dpr);draw(x,w,h)}
+function outlinedText(c,text,x,y,align="left",font="bold 11px Segoe UI"){
+ c.save();c.font=font;c.textAlign=align;c.textBaseline="alphabetic";
+ c.lineJoin="round";c.lineWidth=3.2;c.strokeStyle="#101820";c.strokeText(String(text),x,y);
+ c.fillStyle="#ffffff";c.fillText(String(text),x,y);c.restore();
+}
+function bars(id,items,color="#0877b9",limit=8){
+ canvas(id,(c,w,h)=>{
+  items=items.slice(0,limit);if(!items.length)return;
+  const max=Math.max(...items.map(a=>a[1]),1),left=Math.min(145,Math.max(105,w*.27)),right=42;
+  const top=15,usableH=h-top-12,gap=8,bh=Math.max(13,Math.min(25,(usableH-(items.length-1)*gap)/items.length));
+  const barW=Math.max(30,w-left-right);c.font="11px Segoe UI";
+  items.forEach((a,i)=>{
+   const y=top+i*(bh+gap),label=String(a[0]),short=label.length>21?label.slice(0,20)+"…":label;
+   outlinedText(c,short,left-9,y+bh*.72,"right","bold 10px Segoe UI");
+   c.fillStyle="#edf2f6";c.fillRect(left,y,barW,bh);
+   const valueW=barW*a[1]/max;c.fillStyle=color;c.fillRect(left,y,valueW,bh);
+   const value=fmt(a[1]),tw=c.measureText(value).width;
+   // Keep the quantity inside the chart bounds; place it inside a wide bar or just after a short bar.
+   let tx,align;
+   if(valueW>=tw+14){tx=left+valueW-7;align="right";}
+   else {tx=Math.min(w-5,left+valueW+7);align="left";}
+   outlinedText(c,value,tx,y+bh*.72,align,"bold 11px Segoe UI");
+  });
+ });
+}
+function donut(id,parts){
+ canvas(id,(c,w,h)=>{
+  const total=parts.reduce((s,a)=>s+a[1],0)||1,cx=w*.32,cy=h*.48,r=Math.min(88,h*.34),start0=-Math.PI/2;
+  const colors=["#0877b9","#e6a23c","#00a6a0","#8a6bbd"];
+  let start=start0;
+  parts.forEach((p,i)=>{const end=start+Math.PI*2*p[1]/total;c.beginPath();c.moveTo(cx,cy);c.arc(cx,cy,r,start,end);c.closePath();c.fillStyle=colors[i%colors.length];c.fill();start=end;});
+  outlinedText(c,fmt(total),cx,cy+7,"center","bold 22px Segoe UI");
+  outlinedText(c,"registros",cx,cy+24,"center","bold 10px Segoe UI");
+  let y=72;parts.forEach((p,i)=>{
+   c.fillStyle=colors[i%colors.length];c.fillRect(w*.59,y-10,11,11);
+   const legend=p[0]+" • "+fmt(p[1]);outlinedText(c,legend,w*.59+17,y,"left","bold 11px Segoe UI");y+=27;
+  });
+ });
+}
+function render(){
+const valid=rows.filter(r=>clean(r["Código"])||clean(r["Descrição do Material"]));
+const codes=new Set(valid.map(r=>clean(r["Código"])).filter(Boolean));
+const missing=valid.filter(r=>clean(r["Tipo De Material"]).toLowerCase()==="não encontrado").length;
+const mapped=valid.length-missing;
+document.getElementById("kTotal").textContent=fmt(valid.length);document.getElementById("kUnique").textContent=fmt(codes.size);
+document.getElementById("kMapped").textContent=fmt(mapped);document.getElementById("kMissing").textContent=fmt(missing);
+document.getElementById("kLoc").textContent=fmt(new Set(valid.map(r=>clean(r["Localização"])).filter(Boolean)).size);
+bars("locChart",aggregate("Localização"));donut("statusChart",[["Mapeados",mapped],["Não encontrados",missing]]);
+bars("typeChart",aggregate("Tipo De Material"),"#00a6a0",8);bars("buildingChart",aggregate("Prédio"),"#8a6bbd",10);
+const loc=document.getElementById("location"),typ=document.getElementById("type"),oldL=loc.value,oldT=typ.value;
+loc.innerHTML='<option value="">Todas as localizações</option>'+[...new Set(rows.map(r=>clean(r["Localização"])).filter(Boolean))].sort().map(v=>`<option>${esc(v)}</option>`).join("");
+typ.innerHTML='<option value="">Todos os tipos</option>'+[...new Set(rows.map(r=>clean(r["Tipo De Material"])).filter(Boolean))].sort().map(v=>`<option>${esc(v)}</option>`).join("");loc.value=oldL;typ.value=oldT;
+applyFilter();
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function applyFilter(){let q=document.getElementById("search").value.toLowerCase(),l=document.getElementById("location").value,t=document.getElementById("type").value;
+filtered=rows.filter(r=>(!l||clean(r["Localização"])===l)&&(!t||clean(r["Tipo De Material"])===t)&&(!q||(clean(r["Código"])+" "+clean(r["Descrição do Material"])).toLowerCase().includes(q)));
+document.getElementById("resultCount").textContent=fmt(filtered.length)+" registros encontrados";
+document.getElementById("tbody").innerHTML=filtered.slice(0,500).map(r=>`<tr><td>${esc(clean(r["Localização"]))}</td><td>${esc(clean(r["Prédio"]))}</td><td>${esc(clean(r["Andar"]))}</td><td>${esc(clean(r["Código"]))}</td><td>${esc(clean(r["Descrição do Material"]))}</td><td>${esc(clean(r["Unidade medida"]))}</td><td><span class="tag ${clean(r["Tipo De Material"]).toLowerCase()==="não encontrado"?"":"ok"}">${esc(clean(r["Tipo De Material"]))}</span></td></tr>`).join("")}
+["search","location","type"].forEach(id=>document.getElementById(id).addEventListener(id==="search"?"input":"change",applyFilter));
+async function refresh(){try{let res=await fetch("/data",{cache:"no-store"});if(!res.ok)throw Error("Falha ao ler dados");let data=await res.json();let sig=data.signature;if(sig!==lastSignature){rows=data.rows||[];lastSignature=sig;render()}document.getElementById("status").textContent="● Planilha conectada • Atualizado "+new Date().toLocaleTimeString("pt-BR")}catch(e){document.getElementById("status").textContent="Servidor indisponível — execute Iniciar.bat";console.warn("Dashboard:",e);}}
+window.addEventListener("resize",()=>{if(rows.length)render()});refresh();setInterval(refresh,5000);
+</script></body></html>
